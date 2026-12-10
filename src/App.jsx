@@ -1,301 +1,189 @@
-import { useEffect, useState } from 'react';
-import {
-  BrowserRouter,
-  Routes,
-  Route,
-  Navigate,
-  useLocation,
-  useNavigate,
-} from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { PrivateRoute } from './components/PrivateRoute';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { api } from './services/api';
-import { LoginPage } from './pages/login/LoginPage';
-import { OAuth2RedirectHandler } from './pages/login/OAuth2RedirectHandler';
-import { HomePage } from './pages/home/HomePage';
-import { TopBar } from './components/TopBar';
-import { TicketForm } from './pages/helpdesk/components/TicketForm';
-import { TicketList } from './pages/helpdesk/components/TicketList';
-import { ApproverDashboard } from './pages/approver/ApproverDashboard';
-import { SupportDashboard } from './pages/support/SupportDashboard';
-import { ManagementPortal } from './pages/management/ManagementPortal';
-import { WebmailPage } from './pages/webmail/WebmailPage';
-import { CandidatePage } from './pages/candidate/CandidatePage';
-import { FileText, List, ArrowLeft } from 'lucide-react';
-import ChamadosPage from './pages/chamados/ChamadosPage';
+// src/App.jsx
+import React, { useState, useEffect, useContext } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, AuthContext } from './contexts/AuthContext';
+import { PrivateRoute } from './shared/components/PrivateRoute';
 
-// Cada página do portal tem a sua própria URL (ex.: localhost:3000/helpdesk),
-// então dá para digitar o endereço, favoritar, recarregar e usar o botão
-// "voltar" do navegador.
-const PAGE_PATHS = {
-  home: '/',
-  helpdesk: '/helpdesk',
-  approver: '/aprovador',
-  support: '/suporte',
-  management: '/gestao',
-  webmail: '/webmail',
-  candidato: '/candidato',
+import './App.css';
+import splashImage from './assets/print-certo.jpg'; 
+import { IrParaGoogle, RetornoDoGoogle } from './pages/login/LoginGoogle';
+import { ROTA_RETORNO_GOOGLE, abaJaPassouPeloGoogle, googleConfigurado, iniciarLoginGoogle } from './utils/loginGoogle';
+import ApproverPage from './pages/aprovador/ApproverPage';
+import CandidatePage from './pages/candidato/CandidatePage';
+import MeusChamadosPage from './pages/chamados/MeusChamadosPage';
+import SupportPage from './pages/suporte/SupportPage';
+import ManagerPage from './pages/gestor/ManagerPage';
+import { PERFIL, rotaDoPerfil } from './utils/perfis';
+import OAuth2Page from './OAuthRedirectPage';
+import { comBase } from './utils/basePath';
+
+// Leva a conta logada para a área do seu perfil (USER -> Meus Chamados, APROVADOR -> /aprovador ...)
+const IrParaMinhaArea = () => {
+  const { perfil } = useContext(AuthContext);
+  return <Navigate to={rotaDoPerfil(perfil)} replace />;
 };
-const PATH_PAGES = Object.fromEntries(
-  Object.entries(PAGE_PATHS).map(([page, path]) => [path, page]),
-);
 
-// O backend pode devolver a lista de chamados simples ou paginada
-// ({ itens, totalItens, totalPaginas } - mesmo formato usado em /chamados).
-// As telas esperam sempre uma lista, então normalizamos aqui.
-function extractTickets(data) {
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.itens)) return data.itens;
-  if (Array.isArray(data?.content)) return data.content;
-  return [];
-}
+// Componente Dashboard atualizado com botão de Logout
+const Dashboard = () => {
+  const { logout } = useContext(AuthContext);
 
-// Conteúdo do HelpTec depois do login. Fica atrás do PrivateRoute - o
-// usuário autenticado vem do AuthContext (JWT emitido pelo backend), não
-// mais de um e-mail digitado à mão.
-function HelpTecApp() {
-  const { user, logout } = useAuth();
-  const userEmail = user?.email;
-  const [userType, setUserType] = useState('funcionario');
-  const location = useLocation();
-  const navigate = useNavigate();
-  const pathname = location.pathname.replace(/\/+$/, '') || '/';
-  const currentPage = PATH_PAGES[pathname];
-  const setCurrentPage = (page) => navigate(PAGE_PATHS[page] ?? '/');
-  const [activeTab, setActiveTab] = useState('new');
-  const [tickets, setTickets] = useState([]);
-
-  // Chamados agora vêm do backend (ChamadoController), não de estado local.
-  useEffect(() => {
-    api
-      .get('/api/chamados')
-      .then((res) => setTickets(extractTickets(res.data)))
-      .catch((err) => console.error('Falha ao carregar chamados:', err));
-  }, []);
-
-  const handleLogout = () => {
-    logout();
-    setCurrentPage('home');
-  };
-
-  // Navegação central usada pelo menu, disponível em qualquer página
-  const handleNavigate = (itemId) => {
-    if (itemId === 'portal') setCurrentPage('home');
-    else if (itemId === 'helpdesk') setCurrentPage('helpdesk');
-    else if (itemId === 'approver') setCurrentPage('approver');
-    else if (itemId === 'support') setCurrentPage('support');
-    else if (itemId === 'management') setCurrentPage('management');
-    else if (itemId === 'webmail') setCurrentPage('webmail');
-    else if (itemId === 'candidato') setCurrentPage('candidato');
-  };
-
-  const handleAddTicket = (ticket) => {
-    api
-      .post('/api/chamados', ticket)
-      .then((res) => {
-        setTickets((prev) => [res.data, ...prev]);
-        setActiveTab('list');
-      })
-      .catch((err) => console.error('Falha ao abrir chamado:', err));
-  };
-
-  const handleUpdateTicket = (id, updates) => {
-    api
-      .patch(`/api/chamados/${id}`, updates)
-      .then((res) => {
-        setTickets((prev) =>
-          prev.map((ticket) => (ticket.id_chamado === id ? res.data : ticket)),
-        );
-      })
-      .catch((err) => console.error('Falha ao atualizar chamado:', err));
-  };
-
-  // Endereço que não existe no portal: volta para a página inicial.
-  if (!currentPage) {
-    return <Navigate to="/" replace />;
-  }
-
-  if (currentPage === 'home') {
-    return (
-      <HomePage
-        userEmail={userEmail}
-        onLogout={handleLogout}
-        userType={userType}
-        onUserTypeChange={setUserType}
-        onNavigate={handleNavigate}
-        onNavigateToHelpDesk={() => setCurrentPage('helpdesk')}
-      />
-    );
-  }
-  if (currentPage === 'approver') {
-    return (
-      <ApproverDashboard
-        tickets={tickets}
-        onUpdateTicket={handleUpdateTicket}
-        onBack={() => setCurrentPage('home')}
-        userEmail={userEmail}
-        onLogout={handleLogout}
-        userType={userType}
-        onUserTypeChange={setUserType}
-        onNavigate={handleNavigate}
-      />
-    );
-  }
-  if (currentPage === 'support') {
-    return (
-      <SupportDashboard
-        tickets={tickets}
-        onUpdateTicket={handleUpdateTicket}
-        onBack={() => setCurrentPage('home')}
-        userEmail={userEmail}
-        onLogout={handleLogout}
-        userType={userType}
-        onUserTypeChange={setUserType}
-        onNavigate={handleNavigate}
-      />
-    );
-  }
-  if (currentPage === 'management') {
-    return (
-      <ManagementPortal
-        tickets={tickets}
-        onUpdateTicket={handleUpdateTicket}
-        onBack={() => setCurrentPage('home')}
-        userEmail={userEmail}
-        onLogout={handleLogout}
-        userType={userType}
-        onUserTypeChange={setUserType}
-        onNavigate={handleNavigate}
-      />
-    );
-  }
-  if (currentPage === 'webmail') {
-    return (
-      <WebmailPage
-        onBack={() => setCurrentPage('home')}
-        userEmail={userEmail}
-        onLogout={handleLogout}
-        userType={userType}
-        onUserTypeChange={setUserType}
-        onNavigate={handleNavigate}
-      />
-    );
-  }
-  if (currentPage === 'candidato') {
-    return (
-      <CandidatePage
-        onBack={() => setCurrentPage('home')}
-        userEmail={userEmail}
-        onLogout={handleLogout}
-        userType={userType}
-        onUserTypeChange={setUserType}
-        onNavigate={handleNavigate}
-      />
-    );
-  }
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white shadow-sm border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => setCurrentPage('home')}
-                className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-                <span className="text-sm font-medium">Voltar</span>
-              </button>
-              <div className="h-6 w-px bg-gray-300" />
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900">
-                  Sistema de Help Desk
-                </h1>
-                <p className="text-sm text-gray-500 mt-1">
-                  Portal do Solicitante
-                </p>
-              </div>
-            </div>
-            <TopBar
-              userEmail={userEmail}
-              onLogout={handleLogout}
-              userType={userType}
-              onUserTypeChange={setUserType}
-              onNavigate={handleNavigate}
-            />
-          </div>
-        </div>
-      </header>
-
-      {/* Navigation Tabs */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex gap-8">
-            <button
-              onClick={() => setActiveTab('new')}
-              className={`flex items-center gap-2 py-4 px-1 border-b-2 transition-colors ${activeTab === 'new' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
-            >
-              <FileText className="w-5 h-5" />
-              <span className="font-medium">Abrir Chamado</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('list')}
-              className={`flex items-center gap-2 py-4 px-1 border-b-2 transition-colors ${activeTab === 'list' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
-            >
-              <List className="w-5 h-5" />
-              <span className="font-medium">Meus Chamados</span>
-              <span className="bg-blue-600 text-white text-xs font-semibold px-2 py-0.5 rounded-full">
-                {tickets.length}
-              </span>
-            </button>
-          </nav>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {activeTab === 'new' ? (
-          <TicketForm onSubmit={handleAddTicket} />
-        ) : (
-          <TicketList tickets={tickets} onUpdateTicket={handleUpdateTicket} />
-        )}
-      </main>
+    <div className="main-content text-white flex flex-col items-center justify-center min-h-screen bg-[#050505]">
+      <h1 className="text-3xl font-bold mb-4">Bem-vindo à HelpTec!</h1>
+      <p className="text-gray-400 mb-8">Este é o seu ambiente de trabalho protegido.</p>
+      <button 
+        onClick={logout}
+        className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-[#be123c] to-[#4338ca] text-white font-semibold hover:opacity-85 transition-opacity cursor-pointer"
+      >
+        Sair da Conta (Logout)
+      </button>
     </div>
   );
+};
+
+// Ordem ao abrir o site numa aba nova:
+//   1. "Escolha uma conta" do Google (mesmo que já exista um login salvo)
+//   2. volta em /login/callback, troca o token do Google pelo do HelpTec e marca a aba
+//   3. tela de abertura e depois a área da conta
+// F5 na mesma aba: a aba já está marcada, então vai direto para a tela de abertura.
+function temTokenSalvo() {
+  try {
+    return Boolean(localStorage.getItem('token'));
+  } catch {
+    return false;
+  }
 }
 
-// Fica dentro do BrowserRouter para poder usar o endereço atual como chave
-// de reset do ErrorBoundary.
-function AppRoutes() {
-  const location = useLocation();
-  return (
-    <ErrorBoundary resetKey={location.pathname}>
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/chamados" element={<ChamadosPage />} />
-
-        <Route path="/oauth2/redirect" element={<OAuth2RedirectHandler />} />
-        <Route
-          path="/*"
-          element={
-            <PrivateRoute>
-              <HelpTecApp />
-            </PrivateRoute>
-          }
-        />
-      </Routes>
-    </ErrorBoundary>
-  );
+// Voltando do Google (pelo front em /login/callback ou pelo back em /oauth2/redirect),
+// ou na tela de login: não pode mandar para o Google de novo, senão vira loop.
+function estaVoltandoDoGoogle() {
+  const caminho = window.location.pathname.replace(/\/+$/, '');
+  return [ROTA_RETORNO_GOOGLE, '/oauth2/redirect', '/login'].some((rota) => caminho === comBase(rota));
 }
 
-export default function App() {
+function precisaPassarPeloGoogle() {
+  return googleConfigurado() && !abaJaPassouPeloGoogle() && !estaVoltandoDoGoogle();
+}
+
+function App() {
+  const [irParaGoogle] = useState(precisaPassarPeloGoogle);
+  const [isSplashVisible, setIsSplashVisible] = useState(() => !precisaPassarPeloGoogle() && temTokenSalvo());
+
+  useEffect(() => {
+    if (irParaGoogle) iniciarLoginGoogle();
+  }, [irParaGoogle]);
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    if (!isSplashVisible) return undefined;
+    const interval = setInterval(() => {
+      setProgress((prev) => {
+        if (prev >= 100) {
+          clearInterval(interval);
+          setTimeout(() => setIsSplashVisible(false), 400);
+          return 100;
+        }
+        return prev + 2; 
+      });
+    }, 40); 
+    
+    return () => clearInterval(interval);
+    // só na primeira abertura da página
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (irParaGoogle) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-[#050505] text-gray-300 text-sm">
+        Abrindo o login do Google...
+      </div>
+    );
+  }
+
+  if (isSplashVisible) {
+    return (
+      <div className="splash-screen">
+        <img src={splashImage} alt="HelpTec Splash Screen" className="splash-image" />
+        <div className="loading-overlay">
+          <div className="progress-container">
+            <div className="progress-bar" style={{ width: `${progress}%` }}></div>
+          </div>
+          <p className="loading-title">Carregando Sistema {progress}%</p>
+          <p className="loading-subtitle">Preparando o ambiente de trabalho</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <Router basename={import.meta.env.VITE_APP_PUBLIC_URL || '/'}>
+        <Routes>
+          {/* Sem tela de login: /login vai direto para "Escolha uma conta" do Google,
+              e o Google volta para /login/callback. /cadastro (antigo) também vai para o Google. */}
+          <Route path="/login" element={<IrParaGoogle />} />
+          <Route path={ROTA_RETORNO_GOOGLE} element={<RetornoDoGoogle />} />
+          <Route path="/cadastro" element={<Navigate to="/login" replace />} />
+          {/* Volta do login Google feito pelo back (OAuth2): /oauth2/redirect?token=... */}
+          <Route path="/oauth2/redirect" element={<OAuth2Page />} />
+
+          {/* Cada conta só abre a sua área; as outras voltam para a própria área */}
+          <Route
+            path="/meus-chamados"
+            element={
+              <PrivateRoute perfis={[PERFIL.FUNCIONARIO]}>
+                <MeusChamadosPage />
+              </PrivateRoute>
+            }
+          />
+          <Route
+            path="/aprovador"
+            element={
+              <PrivateRoute perfis={[PERFIL.APROVADOR]}>
+                <ApproverPage />
+              </PrivateRoute>
+            }
+          />
+          <Route
+            path="/suporte"
+            element={
+              <PrivateRoute perfis={[PERFIL.SUPORTE]}>
+                <SupportPage />
+              </PrivateRoute>
+            }
+          />
+          <Route
+            path="/gestor"
+            element={
+              <PrivateRoute perfis={[PERFIL.GESTOR, PERFIL.ADMIN]}>
+                <ManagerPage />
+              </PrivateRoute>
+            }
+          />
+
+          {/* Páginas de todas as contas (sem "perfis") */}
+          <Route
+            path="/candidato"
+            element={
+              <PrivateRoute>
+                <CandidatePage />
+              </PrivateRoute>
+            }
+          />
+
+          {/* "/" e qualquer outro endereço (ex.: /dashboard, /chamados) vão para a área da conta */}
+          <Route
+            path="*"
+            element={
+              <PrivateRoute>
+                <IrParaMinhaArea />
+              </PrivateRoute>
+            }
+          />
+        </Routes>
+      </Router>
     </AuthProvider>
   );
 }
+
+export default App;
